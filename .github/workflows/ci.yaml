@@ -11,6 +11,11 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379/tcp
     steps:
       - uses: actions/checkout@v4
 
@@ -34,6 +39,8 @@ jobs:
         run: dotnet ef migrations has-pending-model-changes --project src/TxMonitoring.Detection.Worker --configuration Release --no-build --no-color
 
       - name: Run regression tests
+        env:
+          TX_TEST_REDIS: 127.0.0.1:${{ job.services.redis.ports['6379'] }}
         run: dotnet test TxMonitoringPlatform.slnx --configuration Release --no-build --collect:"XPlat Code Coverage"
 
       - uses: actions/setup-node@v4

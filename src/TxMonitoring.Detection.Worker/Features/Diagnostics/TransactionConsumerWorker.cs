@@ -29,6 +29,7 @@ public class TransactionConsumerWorker(
     DetectionConsumerReadiness readiness,
     AmountSpikeDetector spikeDetector,
     IVelocityStore velocityStore,
+    VelocityGeneration velocityGeneration,
     ITransactionHistoryRepository historyRepository,
     TimeProvider timeProvider,
     WorkerMetrics metrics
@@ -56,10 +57,16 @@ public class TransactionConsumerWorker(
             EnableAutoCommit = false,
         };
 
+        var firstAssignment = true;
         using var consumer = new ConsumerBuilder<string, string>(config)
             .SetPartitionsAssignedHandler((_, partitions) =>
-                readiness.PartitionsAssigned(partitions.Count)
-            )
+            {
+                // The first assignment owns this worker's fresh startup warmup.
+                if (!firstAssignment)
+                    velocityGeneration.Reset();
+                firstAssignment = false;
+                readiness.PartitionsAssigned(partitions.Count);
+            })
             .SetPartitionsRevokedHandler((_, _) => readiness.PartitionsRevoked())
             .SetPartitionsLostHandler((_, _) => readiness.PartitionsRevoked())
             .Build();
@@ -325,8 +332,7 @@ public class TransactionConsumerWorker(
                 data.AmountMinor,
                 async cancellationToken =>
                 {
-                    // The detector and velocity warm paths share this repository page, so a
-                    // restart warms both from the same recent rows in detection order.
+                    // The detector replays detection order. Velocity has its own event-time query.
                     var recent = await historyRepository.LoadRecentAsync(
                         data.AccountId,
                         data.Currency,
@@ -366,6 +372,7 @@ public class TransactionConsumerWorker(
             catch (Exception velocityException)
                 when (velocityException is not OperationCanceledException)
             {
+                velocityGeneration.Invalidate(data.AccountId, data.Currency);
                 logger.LogWarning(
                     velocityException,
                     "Velocity unavailable for {AccountId}; scoring from remaining signals.",
@@ -500,6 +507,7 @@ public class TransactionConsumerWorker(
         catch (DbUpdateException ex)
             when (ex.InnerException is PostgresException { SqlState: "23505" })
         {
+            velocityGeneration.Invalidate(data.AccountId, data.Currency);
             if (detectorAdvanced)
                 spikeDetector.Invalidate(data.AccountId, data.Currency);
 
@@ -535,6 +543,8 @@ public class TransactionConsumerWorker(
         }
         catch
         {
+            // The script can finish before the database write fails. Retire its observations.
+            velocityGeneration.Invalidate(data.AccountId, data.Currency);
             if (detectorAdvanced)
                 spikeDetector.Invalidate(data.AccountId, data.Currency);
             throw;

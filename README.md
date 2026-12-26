@@ -37,8 +37,9 @@ an authorisation — this project never performs that operation.)
 
 One v1 event is one immutable observation of a synthetic outbound debit attempt:
 `MessageId`, `AccountId`, `SequenceNumber`, `OccurredAt`, `AmountMinor`, `Currency`.
-`AmountMinor` is the attempted debit amount in **integer minor units** — no floats anywhere in
-the money path. Approval, decline, posting, reversal, and settlement outcomes are absent, so
+`AmountMinor` is the attempted debit amount in **integer minor units**. The Redis Lua sum
+uses numeric conversion and can lose precision above 2^53 minor units. Approval, decline,
+posting, reversal, and settlement outcomes are absent, so
 credits, refunds, and declines must stay out of these velocity totals. `AccountId` is an
 account-scoped monitoring key, not a customer identity: activity spread across multiple
 accounts cannot be correlated.
@@ -73,13 +74,19 @@ detection, with no external LLM call anywhere in the path.
 # Build and test
 
 ```sh
-dotnet build TxMonitoringPlatform.slnx && dotnet test TxMonitoringPlatform.slnx      # 120 tests
+dotnet build TxMonitoringPlatform.slnx && dotnet test TxMonitoringPlatform.slnx      # 120 tests + 5 optional Redis tests
 cd src/TxMonitoring.Web.Dashboard && npm ci && npm run lint && npm test && npm run build  # 25 tests
 ./scripts/e2e.sh                                                                    # needs Docker
 ```
 
 On Apple Silicon without Rosetta, `brew install protobuf grpc` provides the native `protoc` that
 `Directory.Build.props` picks up. Node is pinned to 24 LTS in `mise.toml`.
+
+CI supplies a disposable Redis instance for the five window tests. To run them locally,
+point `TX_TEST_REDIS` at a disposable Redis endpoint and run
+`dotnet test tests/TxMonitoring.Detection.Tests --filter VelocityWindowTests`.
+They execute the production Lua script against Redis and the history query over in-memory
+rows. Without the variable these five tests are skipped.
 
 # Results
 
@@ -226,6 +233,17 @@ with a checked-in Lua script. It is derived state:
   still progress, nothing is rewound or sent to the DLQ for it;
 - windows rebuild lazily from recent Postgres rows after an outage; recovery repairs state used
   by **future** decisions and never rescores the outage period.
+
+Both windows end at the transaction's `OccurredAt`. A debit at 12:00 counts in its own
+snapshot even if the gateway delivers it at 14:00. At 12:01 it leaves the one-minute
+count, and at 12:05 it leaves the five-minute sum. An event earlier than the restored
+watermark receives `OutOfOrder` with null evidence.
+
+A worker starts with fresh Redis keys and rotates them on partition reassignment. A failed
+observation or database write retires the affected account's keys. The next observation
+loads eligible history from Postgres, excluding prior `OutOfOrder` rows. When the window
+exceeds the rebuild limit, the decision records `Rebuilding` until the complete history
+fits. Retired keys expire through their normal TTL.
 
 Losing Redis loses accuracy for a window, never a transaction.
 

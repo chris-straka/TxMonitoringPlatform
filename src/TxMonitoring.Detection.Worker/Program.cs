@@ -145,6 +145,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 // The velocity store degrades internally when Redis is unreachable, so the consumer and the
 // Postgres write do not depend on Redis.
 builder.Services.AddSingleton<RedisConnection>();
+builder.Services.AddSingleton<VelocityGeneration>();
 builder.Services.AddSingleton<ITransactionHistoryRepository, TransactionHistoryRepository>();
 builder.Services.AddSingleton<IVelocityStore, RedisVelocityStore>();
 

@@ -3,6 +3,47 @@ using System.Text.Json.Serialization;
 namespace TxMonitoring.Detection.Worker.Features.RiskPolicy;
 
 /// <summary>
+/// A new partition owner cannot trust a previous owner's ready marker. Likewise an
+/// ambiguous Redis failure might have skipped a committed transaction. Retire that
+/// account's window and rebuild lazily from Postgres. Old keys expire by TTL.
+/// </summary>
+public sealed class VelocityGeneration
+{
+    private readonly Dictionary<(string Account, string Currency), Guid> _replacements = [];
+    private Guid _owner = Guid.NewGuid();
+
+    public string WindowKey(string accountId, string currency)
+    {
+        lock (_replacements)
+        {
+            var generation = _replacements.GetValueOrDefault((accountId, currency), _owner);
+            return $"vel:{generation:N}:{accountId}:{currency}";
+        }
+    }
+
+    public void Invalidate(string accountId, string currency)
+    {
+        lock (_replacements)
+        {
+            // Bound local state during a long outage by falling back to a fresh owner.
+            if (_replacements.Count >= 1024)
+                Reset();
+            else
+                _replacements[(accountId, currency)] = Guid.NewGuid();
+        }
+    }
+
+    public void Reset()
+    {
+        lock (_replacements)
+        {
+            _owner = Guid.NewGuid();
+            _replacements.Clear();
+        }
+    }
+}
+
+/// <summary>
 /// Availability of the velocity evidence behind a decision. Only <see cref="Available"/>
 /// carries evidence. Every other state persists null, not zeros.
 /// </summary>

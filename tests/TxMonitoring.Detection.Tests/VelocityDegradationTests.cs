@@ -51,6 +51,7 @@ public sealed class VelocityOptionsTests
     }
 }
 
+[Collection("Velocity")]
 public sealed class VelocityDegradationTests
 {
     [Fact]
@@ -123,13 +124,17 @@ public sealed class VelocityDegradationTests
                 Options.Create(options),
                 NullLogger<RedisConnection>.Instance
             ),
-            TimeProvider.System,
+            new VelocityGeneration(),
             metrics,
             NullLogger<RedisVelocityStore>.Instance
         );
 
     private sealed class EmptyHistory : ITransactionHistoryRepository
     {
+        public Task<IReadOnlyList<(Guid MessageId, DateTimeOffset OccurredAt, long AmountMinor)>> LoadVelocityAsync(
+            string accountId, string currency, DateTimeOffset after, int limit, CancellationToken cancellationToken
+        ) => throw new InvalidOperationException("Degraded observations must not load history.");
+
         public Task<IReadOnlyList<(Guid MessageId, DateTimeOffset OccurredAt, long AmountMinor)>> LoadRecentAsync(
             string accountId,
             string currency,

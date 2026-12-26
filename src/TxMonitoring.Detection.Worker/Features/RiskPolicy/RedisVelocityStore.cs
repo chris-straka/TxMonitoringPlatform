@@ -25,7 +25,7 @@ public sealed partial class RedisVelocityStore(
     IOptions<VelocityOptions> velocityOptions,
     ITransactionHistoryRepository history,
     RedisConnection connection,
-    TimeProvider timeProvider,
+    VelocityGeneration generation,
     WorkerMetrics metrics,
     ILogger<RedisVelocityStore> logger
 ) : IVelocityStore
@@ -41,7 +41,7 @@ public sealed partial class RedisVelocityStore(
     [GeneratedRegex("^[A-Z]{3}$")]
     private static partial Regex CurrencyKeyRegex();
 
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _rebuildLocks = new();
+    private readonly ConcurrentDictionary<(string, string), SemaphoreSlim> _rebuildLocks = new();
 
     /// <summary>
     /// KEYS: watermark string. ARGV: candidate ms, ttl sec. Advances the watermark only
@@ -58,17 +58,18 @@ public sealed partial class RedisVelocityStore(
 
     /// <summary>
     /// KEYS: events zset, amounts hash, watermark string, rebuilt flag.
-    /// ARGV: member, occurred ms, amount, 1m window ms, 5m window ms, now ms, ttl sec,
+    /// ARGV: member, occurred ms, amount, 1m window ms, 5m window ms, ttl sec,
     /// rebuilt-complete flag. Returns {status, count1m, sum5m}: status 0 added, 1 out-of-order.
     /// </summary>
     internal const string ObserveScript =
         """
-        if tonumber(ARGV[2]) < tonumber(redis.call('GET', KEYS[3]) or '-1') then
+        local occurred = tonumber(ARGV[2])
+        if occurred < tonumber(redis.call('GET', KEYS[3]) or '-1') then
           return {1, 0, 0}
         end
         redis.call('ZADD', KEYS[1], ARGV[2], ARGV[1])
         redis.call('HSET', KEYS[2], ARGV[1], ARGV[3])
-        local trim_before = tonumber(ARGV[6]) - tonumber(ARGV[5])
+        local trim_before = occurred - tonumber(ARGV[5])
         local old = redis.call('ZRANGEBYSCORE', KEYS[1], 0, trim_before)
         if #old > 0 then
           redis.call('ZREM', KEYS[1], unpack(old))
@@ -78,15 +79,15 @@ public sealed partial class RedisVelocityStore(
         if (wm == false) or (tonumber(ARGV[2]) > tonumber(wm)) then
           redis.call('SET', KEYS[3], ARGV[2])
         end
-        if ARGV[8] == '1' then
+        if ARGV[7] == '1' then
           redis.call('SET', KEYS[4], '1')
         end
-        redis.call('EXPIRE', KEYS[1], ARGV[7])
-        redis.call('EXPIRE', KEYS[2], ARGV[7])
-        redis.call('EXPIRE', KEYS[3], ARGV[7])
-        redis.call('EXPIRE', KEYS[4], ARGV[7])
-        local count = redis.call('ZCOUNT', KEYS[1], tonumber(ARGV[6]) - tonumber(ARGV[4]), ARGV[6])
-        local members = redis.call('ZRANGEBYSCORE', KEYS[1], tonumber(ARGV[6]) - tonumber(ARGV[5]), ARGV[6])
+        redis.call('EXPIRE', KEYS[1], ARGV[6])
+        redis.call('EXPIRE', KEYS[2], ARGV[6])
+        redis.call('EXPIRE', KEYS[3], ARGV[6])
+        redis.call('EXPIRE', KEYS[4], ARGV[6])
+        local count = redis.call('ZCOUNT', KEYS[1], '(' .. (occurred - tonumber(ARGV[4])), ARGV[2])
+        local members = redis.call('ZRANGEBYSCORE', KEYS[1], '(' .. trim_before, ARGV[2])
         local sum = 0
         for _, m in ipairs(members) do
           sum = sum + tonumber(redis.call('HGET', KEYS[2], m))
@@ -111,12 +112,13 @@ public sealed partial class RedisVelocityStore(
         var multiplexer = await connection.GetAsync();
         if (multiplexer is null)
         {
+            generation.Invalidate(accountId, currency);
             return Degraded("no Redis connection");
         }
 
         var occurredMs = ToEpochMs(occurredAt);
         var member = $"{occurredMs}:{messageId:D}";
-        var baseKey = $"vel:{accountId}:{currency}";
+        var baseKey = generation.WindowKey(accountId, currency);
         var db = multiplexer.GetDatabase();
 
         try
@@ -134,22 +136,19 @@ public sealed partial class RedisVelocityStore(
                 baseKey,
                 accountId,
                 currency,
+                occurredAt,
                 cancellationToken
             );
 
-            var nowMs = ToEpochMs(timeProvider.GetUtcNow());
             var scriptResult = await db.ScriptEvaluateAsync(
                 ObserveScript,
                 [$"{baseKey}:events", $"{baseKey}:amounts", $"{baseKey}:wm", $"{baseKey}:rebuilt"],
-                [member, occurredMs, amountMinor, Window1mMs, Window5mMs, nowMs, velocityOptions.Value.KeyTtlSeconds, caughtUp ? 1 : 0]
+                [member, occurredMs, amountMinor, Window1mMs, Window5mMs, velocityOptions.Value.KeyTtlSeconds, caughtUp ? 1 : 0]
             );
-            if (scriptResult is null)
-            {
-                return Degraded("null Lua result");
-            }
             var result = (RedisResult[]?)scriptResult;
             if (result is null)
             {
+                generation.Invalidate(accountId, currency);
                 return Degraded("null Lua result");
             }
 
@@ -172,13 +171,14 @@ public sealed partial class RedisVelocityStore(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            generation.Invalidate(accountId, currency);
             return Degraded(ex.Message);
         }
     }
 
     /// <summary>
     /// Materializes a cold window from Postgres through the repository, one account/currency
-    /// at a time. Returns true when the window is fully caught up (fewer rows than the
+    /// at a time. Returns true when the window is fully caught up (at most the row
     /// limit); a capped load leaves the rebuilt flag unset so the next event resumes with
     /// Rebuilding instead of serving a partial window as Available.
     /// </summary>
@@ -187,6 +187,7 @@ public sealed partial class RedisVelocityStore(
         string baseKey,
         string accountId,
         string currency,
+        DateTimeOffset eventTime,
         CancellationToken cancellationToken
     )
     {
@@ -195,7 +196,7 @@ public sealed partial class RedisVelocityStore(
             return true;
         }
 
-        var gate = _rebuildLocks.GetOrAdd(baseKey, _ => new SemaphoreSlim(1, 1));
+        var gate = _rebuildLocks.GetOrAdd((accountId, currency), _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken);
         try
         {
@@ -205,29 +206,25 @@ public sealed partial class RedisVelocityStore(
             }
 
             var started = Stopwatch.GetTimestamp();
-            var rows = await history.LoadRecentAsync(
+            var limit = velocityOptions.Value.LazyRebuildLimit;
+            var rows = await history.LoadVelocityAsync(
                 accountId,
                 currency,
-                velocityOptions.Value.LazyRebuildLimit,
+                eventTime.ToUniversalTime().AddMilliseconds(-Window5mMs),
+                limit + 1,
                 cancellationToken
             );
-            var complete = rows.Count < velocityOptions.Value.LazyRebuildLimit;
+            var complete = rows.Count <= limit;
             metrics.RebuildRows.Add(rows.Count);
 
-            var nowMs = ToEpochMs(timeProvider.GetUtcNow());
-            var floorMs = nowMs - Window5mMs;
             long watermark = -1;
 
-            // Only in-window rows materialize; older history warms the detector path instead.
+            // The extra row distinguishes exactly-full windows from truncated history.
             var batch = db.CreateBatch();
             var batchTasks = new List<Task>(rows.Count * 2 + 3);
-            foreach (var (messageId, occurredAt, amountMinor) in rows)
+            foreach (var (messageId, occurredAt, amountMinor) in rows.Take(limit))
             {
                 var occurredMs = ToEpochMs(occurredAt);
-                if (occurredMs < floorMs)
-                {
-                    continue;
-                }
                 var member = $"{occurredMs}:{messageId:D}";
                 batchTasks.Add(batch.SortedSetAddAsync($"{baseKey}:events", member, occurredMs));
                 batchTasks.Add(batch.HashSetAsync($"{baseKey}:amounts", member, amountMinor));

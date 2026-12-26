@@ -17,6 +17,7 @@ namespace TxMonitoring.Detection.Worker.Features.Diagnostics;
 public sealed class VelocityWarmupWorker(
     IDbContextFactory<AppDbContext> contextFactory,
     RedisConnection connection,
+    VelocityGeneration generation,
     IOptions<VelocityOptions> velocityOptions,
     TimeProvider timeProvider,
     ILogger<VelocityWarmupWorker> logger
@@ -53,7 +54,9 @@ public sealed class VelocityWarmupWorker(
         // Keyset paging in detection order keeps each page a bounded query, not a scan.
         while (loaded < options.LazyRebuildLimit && !stoppingToken.IsCancellationRequested)
         {
-            IQueryable<MonitoredTransaction> query = db.Transactions;
+            IQueryable<MonitoredTransaction> query = db.Transactions.Where(r =>
+                r.VelocityStatus != nameof(VelocityStatus.OutOfOrder)
+            );
             if (lastId is not null)
             {
                 var lastIdValue = lastId.Value;
@@ -84,7 +87,15 @@ public sealed class VelocityWarmupWorker(
                 break;
             }
 
-            await MaterializeAsync(multiplexer.GetDatabase(), page, options, stoppingToken);
+            try
+            {
+                await MaterializeAsync(multiplexer.GetDatabase(), page, options, stoppingToken);
+            }
+            catch (Exception ex) when (ex is RedisException or TimeoutException)
+            {
+                logger.LogWarning(ex, "Skipping Redis warmup. Windows will rebuild on demand.");
+                return;
+            }
 
             loaded += page.Count;
             lastId = page[^1].Id;
@@ -127,7 +138,7 @@ public sealed class VelocityWarmupWorker(
                 continue;
             }
 
-            var baseKey = $"vel:{row.AccountId}:{row.Currency}";
+            var baseKey = generation.WindowKey(row.AccountId, row.Currency);
             var member = $"{occurredMs}:{row.MessageId:D}";
             tasks.Add(batch.SortedSetAddAsync($"{baseKey}:events", member, occurredMs));
             tasks.Add(batch.HashSetAsync($"{baseKey}:amounts", member, row.AmountMinor));

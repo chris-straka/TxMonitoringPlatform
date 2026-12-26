@@ -22,16 +22,17 @@ alert queue.
 amount, and currency. Every score and reason is computed by detection, so no producer can inject a
 `RiskScore`. See `src/TxMonitoring.Shared/TransactionContracts.cs:64`.
 
-**Integer minor units.** `AmountMinor` is a `long` count of cents. Floats would make sums
-order-dependent and lossy; decimals are fine in C# but do not survive JSON and Lua cleanly. Sums
-in velocity are integers end to end.
+**Integer minor units.** `AmountMinor` is a `long` count of cents. The current Redis script
+sums those cents with Lua numbers. This is exact at demo volumes, but sums above 2^53 can
+lose precision. A higher-volume deployment would need a hard bound or Redis integer arithmetic.
 
 **Explainable, versioned policy.** `RiskPolicyEvaluator.Evaluate` applies four rules in a fixed
 order and returns the score, ordered reasons (metric, observed value, threshold, points), the
 policy version, and a hash of the effective configuration
 (`src/TxMonitoring.Detection.Worker/Features/RiskPolicy/RiskPolicyEvaluator.cs:45`,
 `RiskPolicyOptions.cs:108`). Change any threshold and the hash changes, so old decisions stay
-attributable.
+attributable. The hash covers the configured policy fields. A detector or implementation
+change needs separate versioning.
 
 **Family caps.** Correlated rules share a cap: absolute and spike are the amount family,
 count and sum are the velocity family, each capped at 70
@@ -44,16 +45,19 @@ independent evidence, but one from each family can reach review (60).
 baseline, not a fraud model. The spike rule only fires with a warm 20-event history
 (`RiskPolicyEvaluator.cs:88`).
 
-**Sliding windows in Redis with Lua.** One script adds the event, trims anything older than five
+**Sliding windows in Redis with Lua.** One script adds the event, trims anything at least five
 minutes, and returns the one-minute count and five-minute sum atomically, so concurrent replicas
 cannot tear a window (`src/TxMonitoring.Detection.Worker/Features/RiskPolicy/RedisVelocityStore.cs:64`).
-Windows are keyed by `OccurredAt`, and an event older than the watermark is `OutOfOrder` and not
-added, so draining an outage never manufactures a burst.
+Both windows use `(OccurredAt - window, OccurredAt]`. The lower boundary is exclusive.
+An event older than the watermark is `OutOfOrder` and contributes to neither window.
+Try the two-hour backlog in `VelocityWindowTests.cs`. Using the worker clock would trim
+the delayed transaction from its own snapshot and silently report zero activity.
 
 **Cache, never custody.** If Redis is down, the decision is stored with `VelocityStatus`
 Unavailable (never zero counts), a metric increments, and the offset still advances
 (`RedisVelocityStore.cs:114`, `RiskPolicyEvaluator.cs:101`). Losing Redis loses accuracy for a
-window, never a transaction.
+window, never a transaction. The consumer awaits the Redis call before falling back, so
+connection timeouts can still raise latency.
 
 **Redelivery decision table.** A replayed `MessageId` with the same payload fingerprint is a
 no-op; the same ID with different content is a conflict that goes to the DLQ. One classifier is
@@ -78,7 +82,7 @@ OccurredAt` in Postgres, with a 30 s ceiling that fails the run.
 7. `Features/Diagnostics/TransactionConsumerWorker.cs` and `Redelivery.cs`: one message from
    Kafka to a committed decision.
 8. `tests/TxMonitoring.Detection.Tests/RiskPolicyTests.cs`, `VelocityDegradationTests.cs`,
-   `ScenarioReplayTests.cs`, `PolicyThroughputTests.cs`.
+   `VelocityWindowTests.cs`, `ScenarioReplayTests.cs`, `PolicyThroughputTests.cs`.
 9. `scripts/e2e.sh` from line 320: the latency seam.
 
 ## 4. Exercises

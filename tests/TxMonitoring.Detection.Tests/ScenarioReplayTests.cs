@@ -10,8 +10,8 @@ namespace TxMonitoring.Detection.Tests;
 
 /// <summary>
 /// Replays every generator scenario through the production spike detector and risk policy, with
-/// velocity windows computed exactly as the Redis Lua script does (inclusive [now - window, now],
-/// with now = OccurredAt as in live steady state). Prints, per scenario, how often each rule fires
+/// velocity windows computed as in the Redis Lua script, over (OccurredAt - window, OccurredAt].
+/// Prints, per scenario, how often each rule fires
 /// and how often review is recommended, then asserts each scenario exercises the rules its
 /// documentation names. Kafka, Postgres, and the Redis round-trip are excluded.
 /// </summary>
@@ -136,7 +136,7 @@ public sealed class ScenarioReplayTests(ITestOutputHelper output)
         return stats;
     }
 
-    // Mirrors ObserveScript: add, trim at now - 5m, count [now - 1m, now], sum [now - 5m, now].
+    // The queue is in event order. Both windows exclude the lower boundary.
     private static VelocitySnapshot Observe(
         Queue<(DateTimeOffset At, long Amount)> window,
         DateTimeOffset now,
@@ -144,11 +144,11 @@ public sealed class ScenarioReplayTests(ITestOutputHelper output)
     )
     {
         window.Enqueue((now, amount));
-        while (window.Peek().At <= now - TimeSpan.FromMinutes(5) && window.Peek().At != now)
+        while (window.Peek().At <= now - TimeSpan.FromMinutes(5))
             window.Dequeue();
 
-        var count1m = window.Count(e => e.At >= now - TimeSpan.FromMinutes(1));
-        var sum5m = window.Where(e => e.At >= now - TimeSpan.FromMinutes(5)).Sum(e => e.Amount);
+        var count1m = window.Count(e => e.At > now - TimeSpan.FromMinutes(1));
+        var sum5m = window.Sum(e => e.Amount);
         return VelocitySnapshot.Available(count1m, sum5m);
     }
 

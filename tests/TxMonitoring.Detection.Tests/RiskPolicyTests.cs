@@ -173,6 +173,14 @@ public sealed class RiskPolicyTests
         capped.AmountFamilyCap++;
         Assert.NotEqual(baseline, RiskPolicyHash.Compute(capped));
 
+        var velocityCapped = DefaultPolicy();
+        velocityCapped.VelocityFamilyCap++;
+        Assert.NotEqual(baseline, RiskPolicyHash.Compute(velocityCapped));
+
+        var threshold = DefaultPolicy();
+        threshold.ReviewThreshold++;
+        Assert.NotEqual(baseline, RiskPolicyHash.Compute(threshold));
+
         var relabeled = DefaultPolicy();
         relabeled.PolicyVersion = "risk-policy-v1-renamed";
         Assert.NotEqual(baseline, RiskPolicyHash.Compute(relabeled));

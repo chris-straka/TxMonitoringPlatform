@@ -3,7 +3,7 @@ services:
   # Generates a private development CA plus separate server/client leaf volumes. The CA private
   # key is never mounted into an application, and identities survive ordinary restarts.
   dev-pki-init:
-    image: alpine:3.23
+    image: alpine:3.25
     user: "0:0"
     entrypoint: ["/bin/sh", "-ec"]
     command:
@@ -15,7 +15,7 @@ services:
       - capture_gateway_tls_data:/edge
 
   web-dashboard:
-    image: node:24-alpine
+    image: node:26-alpine
     working_dir: /app
     # Mount your local source code so Vite sees changes
     volumes:
@@ -235,7 +235,7 @@ services:
   # Derived velocity state only: ingestion, Kafka consumption, and the Postgres write
   # never depend on this being up. Losing it loses accuracy for a window, never a tx.
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     command: ["redis-server", "--appendonly", "no", "--save", ""]
     ports:
       - "127.0.0.1:6379:6379"
@@ -246,7 +246,7 @@ services:
       retries: 5
 
   postgres:
-    image: postgres:18
+    image: postgres:19
     volumes:
       - postgres_data:/var/lib/postgresql
     environment:
@@ -262,7 +262,7 @@ services:
       retries: 5
 
   pgadmin:
-    image: dpage/pgadmin4:9.14
+    image: dpage/pgadmin4:9.20
     ports:
       - "127.0.0.1:5050:80"
     environment:
@@ -275,7 +275,7 @@ services:
         condition: service_healthy
 
   kafka-storage-init:
-    image: alpine:3.23
+    image: alpine:3.25
     user: "0:0"
     command: ["sh", "-c", "chown -R 1000:1000 /data"]
     volumes:
@@ -284,7 +284,7 @@ services:
   kafka:
     # Apache's official image is multi-architecture, so Apple silicon runs natively instead of
     # emulating Bitnami's amd64-only public image.
-    image: apache/kafka:4.2.0
+    image: apache/kafka:4.4.0
     hostname: kafka
     environment:
       KAFKA_NODE_ID: 0
@@ -326,7 +326,7 @@ services:
       retries: 10
 
   kafka-init:
-    image: apache/kafka:4.2.0
+    image: apache/kafka:4.4.0
     depends_on:
       kafka:
         condition: service_healthy
@@ -352,7 +352,7 @@ services:
   # keeping backend-specific details out of application code.
   otel-collector:
     # "Contrib" version includes the extra plugins needed to talk to Prometheus and Kafka
-    image: otel/opentelemetry-collector-contrib:0.151.0
+    image: otel/opentelemetry-collector-contrib:0.167.0
     volumes:
       - ./monitoring/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
@@ -364,7 +364,7 @@ services:
   # The observability images run as distinct non-root users. Named volumes are initially owned
   # by root, so prepare them once before the backends try to create their data directories.
   observability-storage-init:
-    image: alpine:3.23
+    image: alpine:3.25
     user: "0:0"
     command:
       - sh
@@ -380,7 +380,7 @@ services:
       - prometheus_data:/prometheus
 
   loki:
-    image: grafana/loki:3.7.2
+    image: grafana/loki:3.7.11
     ports:
       - "127.0.0.1:3100:3100"
     volumes:
@@ -392,7 +392,7 @@ services:
         condition: service_completed_successfully
 
   prometheus:
-    image: prom/prometheus:v3.11.3
+    image: prom/prometheus:v3.17.0
     volumes:
       - ./monitoring/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/prometheus-alerts.yaml:/etc/prometheus/rules/tx-monitoring.yaml:ro
@@ -404,7 +404,7 @@ services:
         condition: service_completed_successfully
 
   tempo:
-    image: grafana/tempo:3.0.2
+    image: grafana/tempo:3.1.2
     ports:
       - "127.0.0.1:3200:3200"
       # 4317 host port removed to avoid conflict with OTel Collector
@@ -417,7 +417,7 @@ services:
         condition: service_completed_successfully
 
   grafana:
-    image: grafana/grafana:13.0.1
+    image: grafana/grafana:13.4.1
     ports:
       - "127.0.0.1:3000:3000"
     volumes:

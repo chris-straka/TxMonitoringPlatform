@@ -12,8 +12,8 @@
     "typecheck": "vue-tsc --noEmit -p tsconfig.app.json"
   },
   "dependencies": {
-    "@microsoft/signalr": "^10.0.0",
-    "@vueuse/core": "^14.4.0",
+    "@microsoft/signalr": "^11.0.0",
+    "@vueuse/core": "^15.1.0",
     "highcharts": "^13.1.1",
     "highcharts-vue": "^2.0.2",
     "pinia": "^4.0.3",
@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/node": "^24.12.2",
+    "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.0.9",
     "@vue/test-utils": "^2.5.0",
     "eslint": "^10.2.1",
@@ -33,7 +33,13 @@
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.58.2",
     "vite": "^8.4.4",
-    "vitest": "^4.1.12",
+    "vitest": "^5.1.2",
     "vue-tsc": "^3.3.11"
+  },
+  "overrides": {
+    "js-beautify": {
+      "glob": "^15.0.18",
+      "minimatch": "^11.0.30"
+    }
   }
 }

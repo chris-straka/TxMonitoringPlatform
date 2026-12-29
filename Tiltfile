@@ -4,7 +4,7 @@ docker_build('detection-worker', '.', dockerfile='src/TxMonitoring.Detection.Wor
 docker_build('feed-emulator', '.', dockerfile='src/TxMonitoring.Feed.Emulator/Dockerfile')
 docker_build('web-api', '.', dockerfile='src/TxMonitoring.Web.Api/Dockerfile')
 
-# Development uses node:24, production uses my dockerfile
+# Development uses node:26, production uses my dockerfile
 # Dashboard only needs the package.json for the build context
 # docker_build('web-dashboard', 'src/TxMonitoring.Web.Dashboard', dockerfile='src/TxMonitoring.Web.Dashboard/Dockerfile')
 

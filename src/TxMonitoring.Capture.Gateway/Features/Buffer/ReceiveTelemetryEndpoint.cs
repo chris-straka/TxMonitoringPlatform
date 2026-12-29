@@ -232,7 +232,7 @@ public static class ReceiveTelemetryEndpoint
                 // SQLite's EF provider cannot translate DateTimeOffset ordering, so sort and limit
                 // in raw SQL with the limit parameterized.
                 var rows = await db
-                    .QuarantinedTransactions.FromSqlInterpolated(
+                    .QuarantinedTransactions.FromSql(
                         $"""
                         SELECT *
                         FROM "QuarantinedTransactions"

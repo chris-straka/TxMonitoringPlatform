@@ -105,7 +105,7 @@ public sealed class BufferSettlementStore(
             var settledCutoff = settledAt - _settledIdRetention;
             // SQLite's EF provider cannot translate DateTimeOffset comparisons, though the stored
             // UTC text sorts correctly.
-            await db.Database.ExecuteSqlInterpolatedAsync(
+            await db.Database.ExecuteSqlAsync(
                 $"""
                 DELETE FROM "SettledMessages"
                 WHERE "SettledAt" < {settledCutoff};
@@ -114,7 +114,7 @@ public sealed class BufferSettlementStore(
             );
 
             var quarantineCutoff = settledAt - _quarantineRetention;
-            await db.Database.ExecuteSqlInterpolatedAsync(
+            await db.Database.ExecuteSqlAsync(
                 $"""
                 DELETE FROM "QuarantinedTransactions"
                 WHERE "RejectedAt" < {quarantineCutoff};
@@ -130,7 +130,7 @@ public sealed class BufferSettlementStore(
             var excessRows = quarantineCount - _quarantineMaxRows;
             if (excessRows > 0)
             {
-                await db.Database.ExecuteSqlInterpolatedAsync(
+                await db.Database.ExecuteSqlAsync(
                     $"""
                     DELETE FROM "QuarantinedTransactions"
                     WHERE "MessageId" IN (

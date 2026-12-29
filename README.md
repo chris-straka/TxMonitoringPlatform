@@ -1,6 +1,6 @@
 # TxMonitoringPlatform
 
-Near-real-time **transaction risk monitoring** in .NET 10. A synthetic feed of outbound debit
+Near-real-time **transaction risk monitoring** in .NET 11. A synthetic feed of outbound debit
 attempts flows through a durable capture pipeline into Kafka, where a detection worker scores
 every transaction with an explainable, versioned risk policy: per-account amount spikes plus
 Redis sliding-window velocity (count per minute, sum per five minutes) in integer minor units.

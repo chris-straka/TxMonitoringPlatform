@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 COPY ["Directory.Build.props", "./"]
 COPY ["src/TxMonitoring.Capture.Gateway/TxMonitoring.Capture.Gateway.csproj", "src/TxMonitoring.Capture.Gateway/"]
@@ -8,7 +8,7 @@ RUN dotnet restore "src/TxMonitoring.Capture.Gateway/TxMonitoring.Capture.Gatewa
 COPY . .
 RUN dotnet publish "src/TxMonitoring.Capture.Gateway/TxMonitoring.Capture.Gateway.csproj" -c Release -o /app/publish --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 
 # The aspnet image ships no HTTP client, so the compose healthcheck has nothing to call

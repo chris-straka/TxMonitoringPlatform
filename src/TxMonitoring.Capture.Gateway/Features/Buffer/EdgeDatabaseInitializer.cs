@@ -96,14 +96,14 @@ public static class EdgeDatabaseInitializer
         var quarantineCutoff = DateTimeOffset.UtcNow.AddHours(
             -bufferOptions.QuarantineRetentionHours
         );
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"""
             DELETE FROM "QuarantinedTransactions"
             WHERE "RejectedAt" < {quarantineCutoff};
             """,
             cancellationToken
         );
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"""
             DELETE FROM "QuarantinedTransactions"
             WHERE "MessageId" IN (

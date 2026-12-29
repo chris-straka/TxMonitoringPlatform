@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 COPY ["Directory.Build.props", "./"]
 COPY ["src/TxMonitoring.Web.Api/TxMonitoring.Web.Api.csproj", "src/TxMonitoring.Web.Api/"]
@@ -7,7 +7,7 @@ RUN dotnet restore "src/TxMonitoring.Web.Api/TxMonitoring.Web.Api.csproj"
 COPY . .
 RUN dotnet publish "src/TxMonitoring.Web.Api/TxMonitoring.Web.Api.csproj" -c Release -o /app/publish --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \

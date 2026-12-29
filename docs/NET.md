@@ -1,7 +1,7 @@
 .g means generated. The convention is old (designer files, source generators); what is
 new in .NET 6 is IMPLICIT USINGS, which is why this particular .g.cs exists at all.
 
-[Where the worker stores its auto injected packages](/src/TxMonitoring.Detection.Worker/obj/Debug/net10.0/TxMonitoring.Detection.Worker.GlobalUsings.g.cs)
+[Where the worker stores its auto injected packages](/src/TxMonitoring.Detection.Worker/obj/Debug/net11.0/TxMonitoring.Detection.Worker.GlobalUsings.g.cs)
 
 [security](https://learn.microsoft.com/en-us/aspnet/core/security/?view=aspnetcore-10.0)
 [performance](https://learn.microsoft.com/en-us/aspnet/core/performance/overview?view=aspnetcore-10.0)
@@ -80,7 +80,7 @@ It's not copied into your build output like NuGet packages are via `PackageRefer
 
 ```Dockerfile
 # If you need Microsoft.AspNetCore.App
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:11.0
 # If you don't need it
 FROM mcr.microsoft.com/dotnet/runtime
 ```

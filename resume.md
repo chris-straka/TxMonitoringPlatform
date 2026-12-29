@@ -10,7 +10,7 @@ projects:
   - id: txmonitoring
     name: "Transaction Risk Monitoring Platform"
     context: "Personal Project"
-    stack: ".NET 10, Kafka, Postgres, Redis (Lua), ML.NET, Vue, Docker"
+    stack: ".NET 11, Kafka, Postgres, Redis (Lua), ML.NET, Vue, Docker"
     bullets:
       # lead: unique to this repo and measured
       - id: risk-policy
@@ -30,7 +30,7 @@ projects:
       # working set (older wording; prefer the lead bullets above)
       - id: arch
         track: both
-        text: "Architected an event-driven transaction risk-monitoring platform using .NET 10, Apache Kafka, Postgres, and Docker to observe a synthetic payment feed and publish explainable review alerts."
+        text: "Architected an event-driven transaction risk-monitoring platform using .NET 11, Apache Kafka, Postgres, and Docker to observe a synthetic payment feed and publish explainable review alerts."
       - id: detection-worker
         track: both
         text: "Developed a detection worker consuming Kafka events to run per-account amount-spike checks and a deterministic risk policy, persisting each decision with reason codes and detector provenance."
@@ -116,7 +116,7 @@ projects:
       # sharper variants of working-set lines
       - id: arch-alt
         track: both
-        text: "Architected a multi-service event-driven monitoring platform using .NET 10, Apache Kafka, and Postgres, with a Docker Compose runtime and provisioned metrics, logs, and traces."
+        text: "Architected a multi-service event-driven monitoring platform using .NET 11, Apache Kafka, and Postgres, with a Docker Compose runtime and provisioned metrics, logs, and traces."
       - id: api-relay-alt
         track: swe
         text: "Developed an ASP.NET Web API relaying Kafka events via a SignalR WebSocket bridge, giving each replica its own consumer group so every client receives the full live stream."
